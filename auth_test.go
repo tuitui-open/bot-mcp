@@ -38,3 +38,28 @@ func TestResolve(t *testing.T) {
 		t.Fatal("默认值被修改")
 	}
 }
+
+func TestResolveAuthorizationHeaders(t *testing.T) {
+	defaults := Credentials{"1", "default"}
+	for _, tc := range []struct {
+		name, query string
+		headers     []string
+		want        Credentials
+	}{
+		{name: "duplicate header", headers: []string{"Bearer 2-first", "Bearer 3-second"}},
+		{name: "unsupported scheme", headers: []string{"Basic 2-secret"}},
+		{name: "explicit empty header", headers: []string{""}},
+		{name: "URL takes precedence", query: "?appid=4&secret=fixture", headers: []string{"Basic invalid", "Bearer 3-second"}, want: Credentials{"4", "fixture"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := httptest.NewRequest("POST", "/mcp"+tc.query, nil)
+			for _, header := range tc.headers {
+				r.Header.Add("Authorization", header)
+			}
+			got, err := defaults.Resolve(r)
+			if got != tc.want || (err != nil) != (tc.want == (Credentials{})) {
+				t.Fatalf("Resolve() = %#v, %v, want %#v", got, err, tc.want)
+			}
+		})
+	}
+}

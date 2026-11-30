@@ -143,6 +143,28 @@ func TestHistoryRequestParameters(t *testing.T) {
 		})
 	}
 }
+func TestChannelHistoryRejectsInvalidTimestamps(t *testing.T) {
+	for _, tc := range []struct {
+		name, start, end, wantError string
+	}{
+		{name: "invalid start", start: "1.5", end: "100", wantError: "start_time:"},
+		{name: "invalid end", end: "tomorrow", wantError: "end_time:"},
+		{name: "start underflows milliseconds", start: "-9223372036854776", end: "100", wantError: "时间戳超出毫秒转换范围"},
+		{name: "end overflows milliseconds", start: "100", end: "9223372036854776", wantError: "时间戳超出毫秒转换范围"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			// A tool with no SDK can only handle paths that return before making an upstream request.
+			tools := &Tools{}
+			result, err := tools.Execute(context.Background(), "tuitui_get_team_post_list_by_time_interval", map[string]any{
+				"channel_id": "fixture-channel", "start_time": tc.start, "end_time": tc.end,
+			})
+			if result != nil || err == nil || !strings.HasPrefix(err.Error(), tc.wantError) {
+				t.Fatalf("Execute() = %v, %v, want error starting with %q", result, err, tc.wantError)
+			}
+		})
+	}
+}
+
 func formatInt(n int64) string { return strconv.FormatInt(n, 10) }
 func TestCancellationAndNoWriteRetry(t *testing.T) {
 	var calls atomic.Int32

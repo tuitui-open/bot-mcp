@@ -119,3 +119,45 @@ func TestDailyLogConcurrentWrites(t *testing.T) {
 		t.Fatal("关闭后不应继续写入")
 	}
 }
+
+func TestDailyLogRetriesFailedRotation(t *testing.T) {
+	directory := t.TempDir()
+	firstDay := time.Date(2026, 11, 13, 12, 0, 0, 0, time.UTC)
+	var seconds atomic.Int64
+	seconds.Store(firstDay.Unix())
+	w, err := newDailyLogWriter(directory, 7, func() time.Time {
+		return time.Unix(seconds.Load(), 0).UTC()
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer w.Close()
+
+	if _, err := w.Write([]byte("before rotation\n")); err != nil {
+		t.Fatal(err)
+	}
+	nextLog := filepath.Join(directory, "2026-11-14.log")
+	if err := os.Mkdir(nextLog, 0700); err != nil {
+		t.Fatal(err)
+	}
+	seconds.Add(86400)
+	line := []byte("after rotation\n")
+	if n, err := w.Write(line); n != 0 || err == nil {
+		t.Fatalf("Write() = %d, %v, want zero bytes and rotation error", n, err)
+	}
+	if err := os.Remove(nextLog); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := w.Write(line); n != len(line) || err != nil {
+		t.Fatalf("retry Write() = %d, %v, want %d bytes", n, err, len(line))
+	}
+	for name, want := range map[string]string{
+		"2026-11-13.log": "before rotation\n\n",
+		"2026-11-14.log": "after rotation\n\n",
+	} {
+		got, err := os.ReadFile(filepath.Join(directory, name))
+		if err != nil || string(got) != want {
+			t.Errorf("%s = %q, %v, want %q", name, got, err, want)
+		}
+	}
+}
